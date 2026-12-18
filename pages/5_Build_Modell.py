@@ -46,7 +46,8 @@ with col_pick:
                 extra.append(f"{item['price']:.0f} EUR")
             if item.get("weight"):
                 extra.append(f"{item['weight']:.1f} g")
-            st.caption(" · ".join(extra) + (" · " + item["notes"] if item.get("notes") else ""))
+            note = item.get("notes", "")
+            st.caption(" · ".join(extra) + (" · " + note if note else ""))
 
     picker("frame")
     picker("motor")
@@ -74,19 +75,20 @@ with col_view:
     st.markdown("### Live-Auswertung")
 
     label, kind = compat.verdict(result["score"])
+    score_badge = ui.badge(f"Score {result['score']}/100", kind)
+    verdict_badge = ui.badge(label, kind)
+    err_badge = ui.badge(f"{result['errors']} Fehler", "err" if result["errors"] else "ok")
+    warn_badge = ui.badge(f"{result['warns']} Hinweise", "warn" if result["warns"] else "ok")
     st.markdown(
-        f'{ui.badge(f"Score {result["score"]}/100", kind)} '
-        f'{ui.badge(label, kind)} '
-        f'{ui.badge(f"{result["errors"]} Fehler", "err" if result["errors"] else "ok")} '
-        f'{ui.badge(f"{result["warns"]} Hinweise", "warn" if result["warns"] else "ok")}',
+        f"{score_badge} {verdict_badge} {err_badge} {warn_badge}",
         unsafe_allow_html=True,
     )
     st.progress(result["score"] / 100)
 
     m1, m2, m3 = st.columns(3)
-    m1.metric("Gewicht", f'{result["weight"]:.0f} g')
-    m2.metric("Schub", f'{result["thrust"]:.0f} g')
-    m3.metric("TWR", f'{result["twr"]:.2f}:1')
+    m1.metric("Gewicht", f"{result['weight']:.0f} g")
+    m2.metric("Schub", f"{result['thrust']:.0f} g")
+    m3.metric("TWR", f"{result['twr']:.2f}:1")
 
     if result["issues"]:
         for issue in result["issues"]:
@@ -101,7 +103,9 @@ with col_view:
 
 st.divider()
 
-tab_bom, tab_steps, tab_order = st.tabs(["Stückliste", "Bauanleitung", "Reihenfolge-Training"])
+tab_bom, tab_steps, tab_order = st.tabs(
+    ["Stückliste", "Bauanleitung", "Reihenfolge-Training"]
+)
 
 with tab_bom:
     if not build:
@@ -124,8 +128,8 @@ with tab_bom:
         df = pd.DataFrame(rows)
         st.dataframe(df, use_container_width=True, hide_index=True)
         st.markdown(
-            f'**Summe Bauteile: {result["cost"]:.2f} EUR** · '
-            f'**Abfluggewicht ca. {result["weight"]:.0f} g**'
+            f"**Summe Bauteile: {result['cost']:.2f} EUR** · "
+            f"**Abfluggewicht ca. {result['weight']:.0f} g**"
         )
         buffer = io.StringIO()
         df.to_csv(buffer, index=False, sep=";")
@@ -147,14 +151,20 @@ with tab_steps:
     if build.get("esc") and build.get("motor"):
         steps.append("Motorphasen kürzen, verzinnen, anlöten, Schrumpfschlauch darüber.")
     if build.get("battery") and build.get("esc"):
-        steps.append(f"Pigtail mit {build['battery'] and parts.BATTERIES[build['battery']]['connector']} "
-                     "anlöten, Kondensator an die Akkupads setzen.")
+        connector = parts.BATTERIES[build["battery"]]["connector"]
+        steps.append(
+            f"Pigtail mit {connector} anlöten, Kondensator an die Akkupads setzen."
+        )
     if build.get("vtx"):
-        steps.append("VTX montieren, Antenne anschließen, Spannungsversorgung nach Datenblatt.")
+        steps.append(
+            "VTX montieren, Antenne anschließen, Spannungsversorgung nach Datenblatt."
+        )
     if build.get("cam"):
         steps.append("Kamera montieren und mit dem Videosignal verbinden.")
     if build.get("rx"):
-        steps.append("Receiver an 5 V und den vorgesehenen UART löten, Antenne montieren.")
+        steps.append(
+            "Receiver an 5 V und den vorgesehenen UART löten, Antenne montieren."
+        )
     steps.append("Durchgangsprüfung, Rauchstopper-Test, Spannung kontrollieren.")
     steps.append("Betaflight flashen, Ports, Modi, Failsafe und OSD konfigurieren.")
     steps.append("Props montieren, Gewicht wiegen, Erstflug auf freier Fläche.")
@@ -177,7 +187,6 @@ with tab_order:
         "Betaflight konfigurieren",
         "Props montieren und Erstflug",
     ]
-    shuffled = correct[::2] + correct[1::2]
     answer = []
     for i in range(10):
         answer.append(

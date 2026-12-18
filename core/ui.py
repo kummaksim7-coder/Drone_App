@@ -1,7 +1,9 @@
-"""Gemeinsame UI-Helfer, Styling und State-Verwaltung."""
+"""Gemeinsame UI-Helfer, Styling, Chat-Widget und State-Verwaltung."""
 from __future__ import annotations
 
 import streamlit as st
+
+from core import chat
 
 CSS = """
 <style>
@@ -20,7 +22,6 @@ p, li, label, span { color: #C8DCEA; }
     background: #101821; margin-bottom: 10px;
 }
 .card b { color: #EAF6FF; }
-.mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
 .badge {
     display: inline-block; padding: 2px 9px; border-radius: 999px;
     font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em;
@@ -36,18 +37,37 @@ p, li, label, span { color: #C8DCEA; }
 .callout.warn { border-left-color: #F3D96E; }
 .callout.err  { border-left-color: #FF6B6B; }
 .callout.ok   { border-left-color: #6EF3B6; }
+
+.block-container { padding-bottom: 100px; }
+
+.st-key-chat_button {
+    position: fixed; right: 18px; bottom: 18px; z-index: 2147483000;
+    width: 176px;
+}
+.st-key-chat_panel {
+    position: fixed; right: 18px; bottom: 18px; z-index: 2147483000;
+    width: 366px; max-width: calc(100vw - 36px);
+    background: #0F1A22; border: 1px solid #1E3546; border-radius: 16px;
+    padding: 12px 14px 14px;
+    box-shadow: 0 14px 48px rgba(0, 0, 0, 0.6);
+}
+.st-key-chat_panel .stButton button {
+    min-height: 32px; padding: 0 10px; line-height: 1;
+}
+.st-key-chat_panel [data-testid="stForm"] { border: none; padding: 0; }
 </style>
 """
 
 
-def init_page(title: str, icon: str = "🛸") -> None:
+def init_page(title: str, icon: str = "🛸", layout: str = "wide") -> None:
     st.set_page_config(
         page_title=f"{title} · FPV Build Academy",
         page_icon=icon,
-        layout="wide",
+        layout=layout,
         initial_sidebar_state="expanded",
     )
     st.markdown(CSS, unsafe_allow_html=True)
+    chat_widget()
 
 
 MODULES = [
@@ -67,7 +87,6 @@ def ensure_state() -> None:
     st.session_state.setdefault("build", {})
     st.session_state.setdefault("progress", set())
     st.session_state.setdefault("quiz_answers", {})
-    st.session_state.setdefault("order_seed", 20261218)
 
 
 def mark_done(key: str) -> None:
@@ -79,7 +98,10 @@ def sidebar() -> None:
         st.markdown("### FPV Build Academy")
         st.caption("Vom ersten Bauteil bis zum Jungfernflug")
         done = len(st.session_state.get("progress", set()))
-        st.progress(min(done / len(MODULES), 1.0), text=f"{done} von {len(MODULES)} Modulen abgeschlossen")
+        st.progress(
+            min(done / len(MODULES), 1.0),
+            text=f"{done} von {len(MODULES)} Modulen abgeschlossen",
+        )
         st.divider()
         for path, label, _desc in MODULES:
             try:
@@ -87,7 +109,10 @@ def sidebar() -> None:
             except Exception:
                 st.caption(label)
         st.divider()
-        st.caption("Alle Preise sind Richtwerte in EUR (2026) und schwanken je nach Shop und Verfügbarkeit.")
+        st.caption(
+            "Alle Preise sind Richtwerte in EUR (2026) und schwanken je nach "
+            "Shop und Verfügbarkeit."
+        )
 
 
 def hero(title: str, subtitle: str) -> None:
@@ -102,7 +127,9 @@ def callout(text: str, kind: str = "info") -> None:
 
 
 def card(title: str, body: str) -> None:
-    st.markdown(f'<div class="card"><b>{title}</b><br>{body}</div>', unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="card"><b>{title}</b><br>{body}</div>', unsafe_allow_html=True
+    )
 
 
 def badge(text: str, kind: str = "info") -> str:
@@ -114,3 +141,65 @@ def next_button(label: str, path: str, key: str) -> None:
     if st.button(f"→ {label}", key=key, type="primary"):
         mark_done(path)
         st.switch_page(path)
+
+
+def _send(question: str) -> None:
+    messages = st.session_state["chat_msgs"]
+    messages.append({"role": "user", "content": question})
+    with st.spinner("Denke nach …"):
+        answer, _live = chat.ask(
+            question,
+            messages[:-1],
+            st.session_state.get("build", {}),
+        )
+    messages.append({"role": "assistant", "content": answer})
+
+
+def chat_widget() -> None:
+    st.session_state.setdefault("chat_open", False)
+    st.session_state.setdefault("chat_msgs", [])
+
+    if not st.session_state["chat_open"]:
+        with st.container(key="chat_button"):
+            if st.button("Frage stellen", key="chat_open_btn", use_container_width=True):
+                st.session_state["chat_open"] = True
+                st.rerun()
+        return
+
+    with st.container(key="chat_panel"):
+        head_left, head_right = st.columns([4, 1])
+        head_left.markdown("**FPV-Assistent**")
+        if head_right.button("×", key="chat_close_btn", use_container_width=True):
+            st.session_state["chat_open"] = False
+            st.rerun()
+
+        if chat._api_key():
+            st.caption(f"Venice-API · {chat._model()}")
+        else:
+            st.caption("Offline-Modus · Stichwortsuche im Kursmaterial")
+
+        with st.container(height=290, key="chat_scroll"):
+            if not st.session_state["chat_msgs"]:
+                st.caption(
+                    "Frag zu Bauteilen, kV-Wahl, Kompatibilität, Löten, "
+                    "Failsafe oder Registrierung."
+                )
+            for message in st.session_state["chat_msgs"]:
+                with st.chat_message(message["role"]):
+                    st.markdown(message["content"])
+
+        with st.form("chat_form", clear_on_submit=True):
+            question = st.text_input(
+                "Frage",
+                placeholder="z. B. Welche kV passen an 6S mit 5-Zoll-Props?",
+                label_visibility="collapsed",
+            )
+            if st.form_submit_button("Senden", use_container_width=True):
+                if question.strip():
+                    _send(question.strip())
+                    st.rerun()
+
+        if st.session_state["chat_msgs"]:
+            if st.button("Verlauf löschen", key="chat_clear_btn", use_container_width=True):
+                st.session_state["chat_msgs"] = []
+                st.rerun()
